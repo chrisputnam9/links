@@ -14,6 +14,7 @@ class Link
         'redirect',
         'reserved',
         'serve',
+        'text',
     ];
 
     protected $id=null;
@@ -21,6 +22,7 @@ class Link
 
     public $url_full=null;
     public $slug=null;
+    public $short_url=null;
     public $description=null;
     public $type='redirect';
 
@@ -60,22 +62,165 @@ class Link
     // Clean a potential slug
     static function clean_slug($slug)
     {
-        return preg_replace('~^/(.*)$~', '$1', $slug);
+        if (!is_string($slug) || $slug === '')
+        {
+            return '';
+        }
 
-        // TODO
-        // Split by slashes
-        // Take first non-empty chunk
-        // Remove any character that is not part of configured digits
+        // Strip query string and fragment before trimming slashes
+        $slug = explode('?', $slug, 2)[0];
+        $slug = explode('#', $slug, 2)[0];
+
+        return trim($slug, '/');
+    }
+
+    // Validate that a redirect target uses http/https and has no control chars
+    static function is_safe_redirect_url($url)
+    {
+        if (!is_string($url) || $url === '')
+        {
+            return false;
+        }
+
+        // Reject CR/LF and other ASCII control characters (header injection)
+        if (preg_match('/[\x00-\x1F\x7F]/', $url))
+        {
+            return false;
+        }
+
+        if (filter_var($url, FILTER_VALIDATE_URL) === false)
+        {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        if (!is_array($parts))
+        {
+            return false;
+        }
+
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = $parts['host'] ?? '';
+
+        return in_array($scheme, ['http', 'https'], true) && $host !== '';
+    }
+
+    // Resolve and validate a local file path inside the public directory
+    static function resolve_serve_path($relative_path, $pub_root = null)
+    {
+        if (!is_string($relative_path) || $relative_path === '' || strpos($relative_path, "\0") !== false)
+        {
+            return null;
+        }
+
+        $normalized = ltrim(str_replace('\\', '/', $relative_path), '/');
+        if ($normalized === '')
+        {
+            return null;
+        }
+
+        foreach (explode('/', $normalized) as $segment)
+        {
+            if ($segment === '' || $segment === '.' || $segment === '..' || $segment[0] === '.')
+            {
+                return null;
+            }
+        }
+
+        $ext = strtolower(pathinfo($normalized, PATHINFO_EXTENSION));
+        if (in_array($ext, ['php', 'phtml', 'phar'], true))
+        {
+            return null;
+        }
+
+        $root = $pub_root ?? DIR_PUB;
+        $real_pub = realpath($root);
+        if ($real_pub === false)
+        {
+            return null;
+        }
+
+        $real_file = realpath($real_pub . DS . str_replace('/', DS, $normalized));
+        if ($real_file === false)
+        {
+            return null;
+        }
+
+        $prefix = rtrim($real_pub, DS) . DS;
+        if (!str_starts_with($real_file, $prefix))
+        {
+            return null;
+        }
+
+        if (!is_file($real_file) || !is_readable($real_file))
+        {
+            return null;
+        }
+
+        return $real_file;
+    }
+
+    // Check if a detected MIME type matches configured allowlist patterns
+    static function is_acceptable_mime($mime, $patterns = null)
+    {
+        if (!is_string($mime) || $mime === '')
+        {
+            return false;
+        }
+
+        $mime = strtolower($mime);
+        $patterns = $patterns ?? Config::$acceptable_mime_patterns;
+
+        foreach ($patterns as $_pattern)
+        {
+            if (preg_match('~^' . $_pattern . '$~i', $mime))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     function shorten()
     {
+        if (empty($this->type))
+        {
+            $this->type = 'redirect';
+        }
+
+        if (!in_array($this->type, self::$route_methods, true))
+        {
+            throw new InvalidArgumentException('Invalid link type');
+        }
+
+        if (!is_string($this->url_full) || trim($this->url_full) === '')
+        {
+            throw new InvalidArgumentException('Link content or URL cannot be empty');
+        }
+
+        if ($this->type === 'redirect' && !self::is_safe_redirect_url($this->url_full))
+        {
+            throw new InvalidArgumentException('Redirect URL must be a valid http or https URL');
+        }
+
+        if ($this->type === 'serve')
+        {
+            if (strpos($this->url_full, "\0") !== false || preg_match('~(^|[/\\\\])\.\.([/\\\\]|$)~', $this->url_full))
+            {
+                throw new InvalidArgumentException('Invalid serve file path');
+            }
+        }
+
         $url_index = $this->get_url_index();
         $db = _db();
 
         // See if this is already a short URL - don't re-shorten!
-        if (stripos($this->url_full, Config::$url) === 0)
-        {
+        if (
+            $this->type === 'redirect'
+            && !empty(Config::$url)
+            && stripos($this->url_full, Config::$url) === 0
+        ) {
             // Parse out slug
             $_url = str_replace(Config::$url, '', $this->url_full);
             $slug = self::clean_slug($_url);
@@ -125,12 +270,15 @@ class Link
         $stmt->execute([$this->slug, $this->id]);
 
         // Clear CF cache for this URL (would have 404-d before, could have been cached as such)
-        $_url = Config::$url . '/' . $this->slug;
-        _log('Clearing CF cache for ' . $_url);
+        if (Cloudflare::is_configured() && !empty(Config::$url))
+        {
+            $_url = Config::$url . '/' . $this->slug;
+            _log('Clearing CF cache for ' . $_url);
 
-        $cf = Cloudflare::instance();
-        $result = $cf->run('purge_cache', [ 'files' => [ $_url ] ]);
-        _log($result);
+            $cf = Cloudflare::instance();
+            $result = $cf->run('purge_cache', [ 'files' => [ $_url ] ]);
+            _log($result);
+        }
 
         //  - return inserted data
         return $this;
@@ -155,6 +303,11 @@ class Link
 
     function set_slug()
     {
+        if (!is_string(Config::$base_digits) || Config::$base_digits === '')
+        {
+            throw new RuntimeException('Config::$base_digits must be configured');
+        }
+
         $slug = '';
 
         $base = strlen(Config::$base_digits);
@@ -164,7 +317,7 @@ class Link
             $mod = $remaining % $base;
             $digit = Config::$base_digits[$mod];
             $slug = $digit . $slug;
-            $remaining = ($remaining - $mod) / $base;
+            $remaining = intdiv($remaining - $mod, $base);
         } while ($remaining > 0);
 
         $this->slug = $slug;
@@ -189,6 +342,11 @@ class Link
     // Redirect (302) to link
     function redirect ()
     {
+        if (!self::is_safe_redirect_url($this->url_full))
+        {
+            throw new Exception('Invalid redirect URL');
+        }
+
         header('Location: ' . $this->url_full, true, Config::$redirect_code);
         _shutdown();
     }
@@ -199,34 +357,34 @@ class Link
         return false;
     }
 
+    // Serve raw text snippet safely
+    function text ()
+    {
+        header('Content-Type: text/plain; charset=UTF-8');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'; sandbox");
+        echo (string) $this->url_full;
+        _shutdown();
+    }
+
     // Serve local file if valid type
     function serve ()
     {
-        // Get full file path
-        $filepath = DIR_PUB . DS . $this->url_full;
-
-        // Make sure it exists and is readable
-        if (!is_file($filepath) or !is_readable($filepath))
+        // Resolve and confirm file is strictly within DIR_PUB and readable
+        $filepath = self::resolve_serve_path($this->url_full, DIR_PUB);
+        if ($filepath === null)
         {
+            http_response_code(404);
             die("Well, this is strange - it seems like that file used to exist, but now it's gone for some reason... sorry about that!");
         }
 
-        // TODO FINISH SERVE
-
         // Get mime type
-        $mime = strtolower(mime_content_type($filepath));
+        $mime = mime_content_type($filepath);
+        $mime = is_string($mime) ? strtolower($mime) : '';
         // Confirm acceptable mime type via config
-        $acceptable = false;
-        foreach (Config::$acceptable_mime_patterns as $_pattern)
+        if (!self::is_acceptable_mime($mime))
         {
-            if (preg_match('~^' . $_pattern . '$~i', $mime))
-            {
-                $acceptable = true;
-                break;
-            }
-        }
-        if (!$acceptable)
-        {
+            http_response_code(403);
             die("This file type is not allowed - please ask the person who sent you this link to fix the issue");
         }
 
@@ -236,6 +394,7 @@ class Link
         
         // Set Headers
         header('Content-Type: ' . $mime);
+        header('X-Content-Type-Options: nosniff');
         header('Content-Length: ' . $filesize);
         
         // Read file to output

@@ -47,16 +47,21 @@ class Logger
 
         $data = $data . ($line_ending ? "\n" : "");
 
-        fwrite($this->get_file(), $data);
+        $file = $this->get_file();
+        if ($file !== false)
+        {
+            fwrite($file, $data);
+        }
     }
 
 	public static function close()
 	{
 		if (!is_null(self::$instance))
 		{
-			if (!is_null(self::$instance->file))
+			if (is_resource(self::$instance->file))
             {
                 fclose(self::$instance->file);
+                self::$instance->file = null;
             }
 		}
 	}

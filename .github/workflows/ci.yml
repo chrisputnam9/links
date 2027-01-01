@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ['8.2', '8.3', '8.4']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP ${{ matrix.php-version }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: mbstring, curl, fileinfo, pdo
+          coverage: none
+
+      - name: PHP syntax lint
+        run: |
+          find inc pub tests -name '*.php' -not -path 'inc/vendor/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Run unit tests
+        run: php tests/run.php

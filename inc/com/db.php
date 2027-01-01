@@ -1,8 +1,21 @@
 <?php
 
-function _db()
+function _db($override = null, $reset = false)
 {
     static $db = null;
+    if ($reset)
+    {
+        $db = null;
+        if (is_null($override))
+        {
+            return null;
+        }
+    }
+    if (!is_null($override))
+    {
+        $db = $override;
+        return $db;
+    }
     if (is_null($db))
     {
         $db = new PDO(

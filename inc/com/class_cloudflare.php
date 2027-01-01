@@ -8,6 +8,13 @@ class Cloudflare
     // Singleton
     protected static $instance = null;
 
+    public static function is_configured()
+    {
+        return !empty(Config::$cloudflare_api_zone)
+            && !empty(Config::$cloudflare_api_email)
+            && !empty(Config::$cloudflare_api_key);
+    }
+
     public static function instance()
     {
         if (is_null(self::$instance))
@@ -65,7 +72,11 @@ class Cloudflare
 		{
 			if (!is_null(self::$instance->curl))
             {
-                curl_close(self::$instance->curl);
+                if (is_resource(self::$instance->curl))
+                {
+                    curl_close(self::$instance->curl);
+                }
+                self::$instance->curl = null;
             }
 		}
 	}

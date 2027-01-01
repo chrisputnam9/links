@@ -11,7 +11,6 @@
 // Error Options
 ini_set('display_errors', 0);
 ini_set('html_errors', 1);
-error_reporting(0);
 
 // Default config
 class Config {

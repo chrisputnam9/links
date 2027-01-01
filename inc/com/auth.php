@@ -4,8 +4,13 @@
 $error = 'Failed login';
 
 _log('API - checking for token');
-if (!isset($_GET['x']) or $_GET['x'] != Config::$auth_token)
-{
+if (
+    !is_string(Config::$auth_token)
+    || Config::$auth_token === ''
+    || !isset($_GET['x'])
+    || !is_string($_GET['x'])
+    || !hash_equals(Config::$auth_token, $_GET['x'])
+) {
     throw new Exception('Missing query string');
 }
 
@@ -16,6 +21,8 @@ if (empty($_POST) and !$is_api_request)
 else if (
     !empty($_POST['username'])
     and !empty($_POST['password'])
+    and is_string($_POST['username'])
+    and is_string($_POST['password'])
 ){
     $username = $_POST['username'];
     $password = $_POST['password'];
@@ -23,18 +30,18 @@ else if (
     unset($_POST['username']);
     unset($_POST['password']);
 
-    if (empty(CONFIG::$logins[$username]))
+    if (empty(Config::$logins[$username]))
     {
         _error('Non-existant username - ' . $username, false, false);
     }
-    else if (empty(CONFIG::$logins[$username]['pw_hash']))
+    else if (empty(Config::$logins[$username]['pw_hash']))
     {
         _error('Missing hash for username - ' . $username, false, false);
     }
     else
     {
 
-        $pw_hash = CONFIG::$logins[$username]['pw_hash'];
+        $pw_hash = Config::$logins[$username]['pw_hash'];
 
         if(password_verify($password, $pw_hash))
         {
