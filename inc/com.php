@@ -14,14 +14,19 @@ define('DIR_LOG', DIR_INC . DS . 'log');
 define('DIR_PUB', DIR_ROOT . DS . 'pub');
 
 // Composer Autoloader
-require_once DIR_INC . DS . "vendor" . DS . "autoload.php";
+$autoload_path = DIR_INC . DS . 'vendor' . DS . 'autoload.php';
+if (is_file($autoload_path)) {
+    require_once $autoload_path;
+}
 
 // Configuration
 require_once(DIR_INC . DS . 'config-default.php');
 require_once(DIR_INC . DS . 'config.php');
 
 // Initialize Sentry ASAP with config
-\Sentry\init(Config::$sentry);
+if (!empty(Config::$sentry) && function_exists('\Sentry\init')) {
+    \Sentry\init(Config::$sentry);
+}
 
 // Run Time Settings
 date_default_timezone_set(Config::$timezone);

@@ -14,18 +14,25 @@ function _api_return($results, $success=true)
 
 
     header('Content-Type: application/json');
-    echo json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES); // when updated to PHP 7.3: | JSON_THROW_ON_ERROR
+    echo json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     die;
 }
 
 function _error($data, $die=true, $_404=true, $line_ending=true, $stamp_lines=true)
 {
     // Clear buffer if any
-    ob_get_clean();
+    if (ob_get_level() > 0)
+    {
+        ob_end_clean();
+    }
 
-    if (is_object($data))
+    if ($data instanceof Throwable)
     {
         $data = $data->getMessage();
+    }
+    else if (is_object($data))
+    {
+        $data = method_exists($data, 'getMessage') ? $data->getMessage() : get_class($data);
     }
 
     // Log the error
@@ -41,7 +48,7 @@ function _log($data, $line_ending=true, $stamp_lines=true)
 {
     if (Config::$logging)
     {
-        $logger = Logger::instance(Config::$logging);
+        $logger = Logger::instance();
         return $logger->write($data, $line_ending, $stamp_lines);
     }
 }
@@ -50,13 +57,19 @@ function _stamp()
 {
     $microtime = explode(' ', microtime());
     $decimal = explode('.', $microtime[0]);
-    return date('Y-m-d H:i:s', $microtime[1]) . ' ' . $decimal[1];
+    return date('Y-m-d H:i:s', (int) $microtime[1]) . ' ' . $decimal[1];
 }
 
 function _shutdown()
 {
-    Logger::close();
-    Cloudflare::close();
+    if (class_exists('Logger', false))
+    {
+        Logger::close();
+    }
+    if (class_exists('Cloudflare', false))
+    {
+        Cloudflare::close();
+    }
 
     die;
 }

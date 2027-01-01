@@ -7,9 +7,11 @@
         http_response_code(404);
     }
 
-    $url = $_SERVER['REQUEST_SCHEME'] . '://' .
-        $_SERVER['HTTP_HOST'] . 
-        $_SERVER['REQUEST_URI'];
+    $scheme = $_SERVER['REQUEST_SCHEME'] ?? 'https';
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    $uri = $_SERVER['REQUEST_URI'] ?? '';
+    $url = $scheme . '://' . $host . $uri;
+    $escaped_url = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -17,7 +19,7 @@
     <title>4o4</title>
 	<link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png">
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicon/favicon-32x32.png">
-	<link rel="icon" type="image/png" sizes="16x16" href=/favicon"/favicon-16x16.png">
+	<link rel="icon" type="image/png" sizes="16x16" href="/favicon/favicon-16x16.png">
 	<link rel="manifest" href="/site.webmanifest">
 	<link rel="mask-icon" href="/favicon/safari-pinned-tab.svg" color="#00aba9">
 	<meta name="msapplication-TileColor" content="#00aba9">
@@ -51,7 +53,7 @@
     <div class='container'>
         <h1>Hmmm...</h1>
         <p>That doesn't seem right... could this link have a typo?</p>
-        <input type='text' readonly='readonly' value='<?php echo $url; ?>' />
+        <input type='text' readonly='readonly' value='<?php echo $escaped_url; ?>' />
     </div>
 </body>
 </html>

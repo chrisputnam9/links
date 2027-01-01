@@ -11,7 +11,7 @@
 // Error Options - modify for debugging as needed
 ini_set('display_errors', 0);
 ini_set('html_errors', 1);
-error_reporting(E_NONE);
+# error_reporting(0);
 
 // Database Connection
 // TODO Uncomment these in your config.php and set correct values
@@ -55,7 +55,7 @@ error_reporting(E_NONE);
 # Config::$timezone = "US/Eastern";
 
 // TODO Set base URL you're using
-# Config::$url = 'https://cmp.onl';
+# Config::$url = 'https://example.com';
 
 // TODO Set Sentry config if using that
 # Config::$sentry = [
